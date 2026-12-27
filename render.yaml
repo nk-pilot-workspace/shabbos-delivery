@@ -1,0 +1,16 @@
+# Free practice site with made-up data. It resets when the service restarts.
+services:
+  - type: web
+    name: shabbos-delivery-practice
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: SAMPLE
+        value: "1"
+      - key: SAMPLE_CODE
+        sync: false
