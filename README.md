@@ -21,7 +21,7 @@ First start: set ADMIN_PHONE and ADMIN_PASSWORD (12+ characters), then `npm star
 This week and next week are created automatically from active families (pauses and every-2/4-week families are respected).
 1. Volunteers answer yes or no. The coordinator can record answers for them.
 2. The coordinator covers anyone who said no.
-3. Volunteers confirm pickup, then mark each stop delivered or report a problem.
+3. Volunteers confirm pickup, then mark each stop delivered or report a problem. The run stays open through the end of Friday, New York time.
 Addresses are shown to a volunteer only after a yes. Changing the delivery day asks everyone to answer again.
 
 ## Not included

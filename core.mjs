@@ -37,7 +37,7 @@ const need = (ok, msg) => { if (!ok) throw new Refused(msg); };
 const clean = (v, max = 200) => String(v ?? '').trim().slice(0, max);
 const isDate = v => /^\d{4}-\d\d-\d\d$/.test(v) && !Number.isNaN(Date.parse(v));
 export const addDays = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
-// A week is named by its Thursday. Friday and Saturday already belong to the coming week.
+// A week is named by its Thursday. This gives the coming Thursday, or today if it is Thursday.
 export function thursdayFor(now = new Date()) {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(now);
   return addDays(today, (4 - new Date(today).getUTCDay() + 7) % 7);
@@ -56,7 +56,9 @@ export function openStore(file = ':memory:', clock = () => new Date()) {
   const tx = fn => { db.exec('begin immediate'); try { const v = fn(); db.exec('commit'); return v; } catch (e) { db.exec('rollback'); throw e; } };
   for (const [k, v] of Object.entries(DEFAULTS)) exec('insert or ignore into settings values(?,?)', k, v);
   const settings = () => Object.fromEntries(all('select * from settings').map(r => [r.key, r.value]));
-  const current = () => thursdayFor(clock());
+  const coming = () => thursdayFor(clock());
+  // The run stays open through Friday, so late stops can still be recorded.
+  const current = () => thursdayFor(new Date(clock().getTime() - 864e5));
   const stamp = () => clock().toISOString();
   const audit = (actor, action, detail = '') => exec('insert into audit(at,actor_id,action,detail) values(?,?,?,?)', stamp(), actor, action, String(detail));
   const alert = (user, delivery, body) => user && exec('insert into alerts(user_id,delivery_id,body,at) values(?,?,?,?)', user, delivery, body, stamp());
@@ -74,13 +76,15 @@ export function openStore(file = ':memory:', clock = () => new Date()) {
   }
   const activeDriver = id => id && one('select id from users where id=? and active=1 and is_driver=1', id)?.id || null;
   // Safe to run any number of times: one delivery per family per week.
-  function syncFamily(f, week) {
+  function syncFamily(f, week, isNew) {
     const d = one('select * from deliveries where week=? and family_id=?', week, f.id);
     if (!due(f, week)) {
       if (d && d.status === 'scheduled') exec("update deliveries set status='skipped',skipped_by='rule',version=version+1 where id=?", d.id);
       return;
     }
     if (!d) {
+      // On Friday, a newly added family starts with the coming run, not the one just finished.
+      if (!isNew && week < coming()) return;
       const pos = one('select coalesce(max(position),0)+1 n from deliveries where week=?', week).n;
       exec('insert into deliveries(week,family_id,driver_id,boxes,name,address,place,lat,lng,instructions,position) values(?,?,?,?,?,?,?,?,?,?,?)',
         week, f.id, activeDriver(f.driver_id), f.boxes, f.name, f.address, f.place, f.lat, f.lng, f.instructions, pos);
@@ -99,9 +103,9 @@ export function openStore(file = ':memory:', clock = () => new Date()) {
   function ensureWeek(week) {
     if (week < current()) return;
     tx(() => {
-      exec('insert or ignore into weeks(week) values(?)', week);
+      const isNew = exec('insert or ignore into weeks(week) values(?)', week).changes > 0;
       if (one('select day from weeks where week=?', week).day === 'none') return;
-      for (const f of all('select * from families')) syncFamily(f, week);
+      for (const f of all('select * from families')) syncFamily(f, week, isNew);
     });
   }
   const resync = () => all('select week from weeks where week>=?', current()).forEach(w => ensureWeek(w.week));
@@ -117,7 +121,7 @@ export function openStore(file = ':memory:', clock = () => new Date()) {
     // Volunteers see only this week and next week.
     if (!coord && week !== next) week = now;
     const day = one('select day from weeks where week=?', week).day;
-    const base = { week, current: now, next, day, past: week < now, view: coord ? 'coord' : 'driver',
+    const base = { week, current: now, next, coming: coming(), day, past: week < now, view: coord ? 'coord' : 'driver',
       me: { id: user.id, name: user.name, is_coord: user.is_coord, is_driver: user.is_driver },
       settings: s, problems: PROBLEMS,
       alerts: all('select id,delivery_id,body,at,seen from alerts where user_id=? order by id desc limit 30', user.id) };
@@ -157,7 +161,7 @@ export function openStore(file = ':memory:', clock = () => new Date()) {
       name: clean(f.name, 80), phone: clean(f.phone, 30), email: clean(f.email, 120), address: clean(f.address), area: clean(f.area, 60),
       place: clean(f.place), lat: num(f.lat), lng: num(f.lng), boxes: Number(f.boxes || 1), instructions: clean(f.instructions, 300),
       private_notes: clean(f.private_notes, 1000), rabbi: clean(f.rabbi, 80), shul: clean(f.shul, 80), contact: clean(f.contact, 40),
-      signup_on: clean(f.signup_on, 10), every: Number(f.every || 1), anchor: clean(f.anchor, 10) || current(),
+      signup_on: clean(f.signup_on, 10), every: Number(f.every || 1), anchor: clean(f.anchor, 10) || coming(),
       driver_id: f.driver_id ? driverRow(f.driver_id).id : null, backup_id: f.backup_id ? driverRow(f.backup_id).id : null,
       state: ['active', 'pending', 'inactive'].includes(f.state) ? f.state : 'active', pause_from: clean(f.pause_from, 10), pause_to: clean(f.pause_to, 10) };
     need(v.name && v.address, 'A family needs a name and an address.');

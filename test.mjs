@@ -66,6 +66,29 @@ test('the next week starts fresh and keeps history', () => {
   assert.equal(see(s, dina, week).week, v.week);
   assert.throws(() => store.run(coord, 'skip', { id: d.id }), /Past weeks/);
 });
+test('a run can still be finished on Friday, and closes on Saturday', () => {
+  const s = setup(); const { store, week, dina, coord } = s;
+  store.run(dina, 'vote', { week, vote: 'yes' });
+  store.run(dina, 'pickup', { week });
+  const [a, b] = see(s, dina).deliveries;
+  s.later(3 + 14.1 / 24); // Friday 12:06am in New York
+  assert.equal(see(s, dina).week, week);
+  store.run(dina, 'status', { id: a.id, version: a.version, status: 'delivered' });
+  store.run(coord, 'status', { id: b.id, version: b.version, status: 'delivered' });
+  // A family added after the run starts with the coming Thursday.
+  store.run(coord, 'saveFamily', { family: { name: 'New', address: '9 New St', every: 2 } });
+  assert.equal(see(s, coord).deliveries.length, 18);
+  assert.equal(see(s, coord, addDays(week, 7)).deliveries.length, 19);
+  s.later(23.8 / 24); // Friday 11:54pm
+  assert.equal(see(s, dina).week, week);
+  s.later(0.2 / 24); // Saturday 12:06am
+  assert.equal(see(s, dina).week, addDays(week, 7));
+  assert.throws(() => store.run(coord, 'skip', { id: a.id }), /Past weeks/);
+});
+test('a site first opened on a Friday still has a run to show', () => {
+  const s = setup(); s.later(4);
+  assert.equal(see(s, s.coord).deliveries.length, 18);
+});
 test('Wednesday, cancelled weeks, pauses and every other week', () => {
   const s = setup(); const { store, week, dina, coord } = s;
   store.run(dina, 'vote', { week, vote: 'wed' });

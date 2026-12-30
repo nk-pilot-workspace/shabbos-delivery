@@ -1,7 +1,7 @@
 'use strict';
 const $ = s => document.querySelector(s);
 const app = $('#app');
-let S = null, week = '', view = '', flash = null, events = null, maps = [], dirty = false;
+let S = null, week = '', view = '', flash = null, events = null, maps = [], dirty = false, draft = {};
 
 // Build elements without ever inserting text as HTML.
 function h(tag, attrs, ...kids) {
@@ -37,7 +37,8 @@ function say(text) { const m = $('#msg'); m.textContent = text; m.hidden = !text
 async function act(cmd, args, after) {
   say('');
   try { const out = await api('/api/do', { cmd, args }); after?.(out); await load(); return out; }
-  catch (e) { await load(); say(e.message === 'Failed to fetch' ? 'No connection. Nothing was saved.' : e.message); }
+  // Redrawing would erase a form the person still has to correct.
+  catch (e) { if (!$('#app form')) await load(); say(e.message === 'Failed to fetch' ? 'No connection. Nothing was saved.' : e.message); }
 }
 async function load() {
   try { S = await api(`/api/state?week=${week}&view=${view}`); }
@@ -65,7 +66,7 @@ async function start() {
 }
 
 const go = hash => { if (location.hash === hash.replace(/^#$/, '')) render(); else location.hash = hash; };
-onhashchange = () => { dirty = false; say(''); if (S) { render(); scrollTo(0, 0); } };
+onhashchange = () => { dirty = false; draft = {}; say(''); if (S) { render(); scrollTo(0, 0); } };
 $('#signout').onclick = async () => { try { await api('/api/logout', {}); } catch {} signedOut(); };
 
 function nav() {
@@ -144,8 +145,8 @@ function stopScreen(id) {
   if (!d) return card(h('p', null, 'That stop is no longer on this list.'), h('a', { href: '#' }, 'Back'));
   const coord = S.view === 'coord';
   if (!coord && !isYes(S.vote)) return card(h('p', null, 'Answer yes to see this stop.'), h('a', { href: '#' }, 'Back'));
-  const reason = h('select', { 'aria-label': 'What went wrong' }, h('option', { value: '' }, 'What went wrong?'), S.problems.map(p => h('option', null, p)));
-  const note = h('textarea', { maxlength: 300, 'aria-label': 'Note', oninput: () => dirty = true });
+  const reason = h('select', { 'aria-label': 'What went wrong', onchange: () => { dirty = true; draft.reason = reason.value; } }, h('option', { value: '' }, 'What went wrong?'), S.problems.map(p => h('option', { selected: p === draft.reason }, p)));
+  const note = h('textarea', { maxlength: 300, 'aria-label': 'Note', oninput: () => { dirty = true; draft.note = note.value; } }, draft.note);
   const canAct = !S.past && d.status !== 'skipped' && (coord || d.picked);
   const list = S.deliveries.filter(x => x.driver_id === d.driver_id), at = list.indexOf(d);
   const move = step => { const ids = list.map(x => x.id); [ids[at], ids[at + step]] = [ids[at + step], ids[at]]; act('order', { week: S.week, driver: d.driver_id, ids }); };
@@ -161,7 +162,7 @@ function stopScreen(id) {
     canAct && ['scheduled', 'en_route'].includes(d.status) ? card(h('h3', null, "Couldn't deliver"), h('div.stack', null, reason, btn('Report problem', () => reason.value ? setStatus(d, 'problem', reason.value) : say('Choose what went wrong.'), 'secondary'))) : null,
     !S.past && d.driver_id !== null && d.status !== 'skipped' && list.length > 1 ? card(h('h3', null, 'Route order'), h('p', null, `Stop ${at + 1} of ${list.length}`), h('div.actions', null, btn('Move earlier', () => move(-1), 'plain', { disabled: at === 0 }), btn('Move later', () => move(1), 'plain', { disabled: at === list.length - 1 }))) : null,
     card(h('h3', null, 'Notes'), S.notes.filter(n => n.delivery_id === d.id).map(n => h('p', null, h('strong', null, n.author + ': '), n.body)),
-      S.past ? null : h('div.stack', null, note, btn('Add note', () => { dirty = false; act('note', { id: d.id, body: note.value }); }, 'secondary')))];
+      S.past ? null : h('div.stack', null, note, btn('Add note', () => act('note', { id: d.id, body: note.value }, () => { draft.note = ''; dirty = !!draft.reason; }), 'secondary')))];
 }
 function alertsScreen() {
   return [h('h2', null, 'Alerts'),
@@ -211,10 +212,12 @@ function weekScreen() {
   if (rest.length) out.push(card(h('h3', null, 'Skipped'), rest.map(d => h('div.ask', null, h('span', null, d.name), S.past ? null : btn('Restore', () => act('unskip', { id: d.id, version: d.version }))))));
   if (!S.past) {
     const open = live.filter(d => d.status === 'scheduled');
-    if (open.length) { const pick = h('select', { 'aria-label': 'Family to change' }, h('option', { value: '' }, 'Choose a family'), open.map(d => h('option', { value: d.id }, d.name)));
+    if (open.length) { const pick = h('select', { 'aria-label': 'Family to change' }, h('option', { value: '' }, 'Choose a family'), open.map(d => h('option', { value: d.id, selected: d.id === draft.pick }, d.name)));
       const chosen = () => open.find(d => d.id === Number(pick.value));
       const slot = h('div');
-      pick.onchange = () => slot.replaceChildren(...(chosen() ? [reassignControls(chosen()), btn('Skip this week', () => act('skip', { id: chosen().id, version: chosen().version }))] : []));
+      const showPick = () => slot.replaceChildren(...(chosen() ? [reassignControls(chosen()), btn('Skip this week', () => act('skip', { id: chosen().id, version: chosen().version }))] : []));
+      pick.onchange = () => { draft.pick = Number(pick.value); showPick(); };
+      showPick();
       out.push(card(h('h3', null, 'Change one stop'), h('div.stack', null, pick, slot))); }
   }
   out.push(mapBox(live), btn('Print this list', () => print(), 'plain'));
@@ -222,7 +225,7 @@ function weekScreen() {
 }
 function familiesScreen() {
   const list = h('div');
-  const search = h('input', { type: 'search', placeholder: 'Search name, address or area', 'aria-label': 'Search families', oninput: () => show() });
+  const search = h('input', { type: 'search', placeholder: 'Search name, address or area', 'aria-label': 'Search families', oninput: () => { dirty = !!search.value; show(); } });
   const show = () => {
     const q = search.value.toLowerCase();
     const found = S.families.filter(f => `${f.name} ${f.address} ${f.area}`.toLowerCase().includes(q));
@@ -246,7 +249,7 @@ function formScreen(title, back, fields, values, submit, extra) {
     card(h('form', { oninput: () => dirty = true, onsubmit: e => { e.preventDefault(); submit(Object.fromEntries(Object.entries(inputs).map(([k, el]) => [k, el.value]))); } }, rows, h('button.primary', null, 'Save'))), extra];
 }
 function familyForm(id) {
-  const f = id === 'new' ? { boxes: 1, every: 1, state: 'active', anchor: S.current } : S.families.find(x => x.id === Number(id));
+  const f = id === 'new' ? { boxes: 1, every: 1, state: 'active', anchor: S.coming } : S.families.find(x => x.id === Number(id));
   if (!f) return familiesScreen();
   const people = [['', 'Nobody'], ...volunteers().map(u => [u.id, u.name])];
   return formScreen(id === 'new' ? 'Add a family' : f.name, '#families', [
