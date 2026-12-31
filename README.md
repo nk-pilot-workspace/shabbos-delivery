@@ -2,7 +2,7 @@
 
 Weekly box runs: warehouse pickup, Thursday (or Wednesday) evening delivery, volunteer yes/no, coordinator-arranged replacements. Families are never messaged.
 
-Needs Node 22.13 or later. Run `npm install` once.
+Needs Node 22.13 or later. Nothing to install.
 
 ## Try it with made-up data
     npm run sample

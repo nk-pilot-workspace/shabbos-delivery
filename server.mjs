@@ -33,9 +33,7 @@ const send = (res, status, body, type = 'application/json', extra = {}) => {
   res.end(type === 'application/json' ? JSON.stringify(body) : body);
 };
 const assets = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'],
-  '/vendor/leaflet.js': ['vendor/leaflet.js', 'text/javascript'], '/vendor/leaflet.css': ['vendor/leaflet.css', 'text/css'],
-  '/motion.js': ['motion.js', 'text/javascript'], '/vendor/gsap.js': ['../node_modules/gsap/dist/gsap.min.js', 'text/javascript'],
-  '/vendor/scrolltrigger.js': ['../node_modules/gsap/dist/ScrollTrigger.min.js', 'text/javascript'] };
+  '/vendor/leaflet.js': ['vendor/leaflet.js', 'text/javascript'], '/vendor/leaflet.css': ['vendor/leaflet.css', 'text/css'] };
 const hash = t => createHash('sha256').update(t ?? '').digest('hex');
 const token = req => /(?:^|;\s*)sd=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
 const cookie = (value, age) => `sd=${value}; Path=/; Max-Age=${age}; HttpOnly; SameSite=Strict${local ? '' : '; Secure'}`;
